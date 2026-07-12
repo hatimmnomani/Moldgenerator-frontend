@@ -113,6 +113,7 @@ export type TwoPartAnalysis = {
   parting_height: number;
   undercut_score: number;
   clean_split: boolean;
+  mesh_repaired: boolean;
   suggested: {
     interior_x: number; interior_y: number; wall_h: number; pour_depth: number;
     master_x: number; master_y: number; master_z: number;
@@ -212,6 +213,38 @@ export async function analyzeTwoPartFile(file: File): Promise<TwoPartAnalysis> {
   return r.json();
 }
 
+export type TwoPartJob = {
+  status: "pending" | "running" | "done" | "error";
+  result: TwoPartAnalysis | null;
+  error: string | null;
+};
+
+// Async alternative to analyzeTwoPartFile: submits a background job instead
+// of blocking on a single (potentially long, on a real master) HTTP request.
+export async function submitTwoPartJob(file: File): Promise<string> {
+  const fd = new FormData();
+  fd.append("file", file);
+  const r = await fetch("/api/analyze-twopart/jobs", { method: "POST", body: fd });
+  if (!r.ok) throw new Error(`analyze-twopart/jobs: ${r.status}`);
+  const body = await r.json();
+  return body.job_id as string;
+}
+
+export async function getTwoPartJob(jobId: string): Promise<TwoPartJob> {
+  const r = await fetch(`/api/analyze-twopart/jobs/${jobId}`);
+  if (!r.ok) throw new Error(`analyze-twopart/jobs/${jobId}: ${r.status}`);
+  return r.json();
+}
+
+export async function pollTwoPartJob(jobId: string, intervalMs = 800): Promise<TwoPartAnalysis> {
+  for (;;) {
+    const job = await getTwoPartJob(jobId);
+    if (job.status === "done") return job.result as TwoPartAnalysis;
+    if (job.status === "error") throw new Error(job.error ?? "analysis failed");
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
 export async function rescoreTwoPart(
   masterId: string, tiltX: number, tiltY: number, height: number, params: Params,
 ): Promise<TwoPartAnalysis> {
@@ -224,11 +257,13 @@ export async function rescoreTwoPart(
   return r.json();
 }
 
-export async function downloadTwoPartZip(masterId: string, params: Params) {
+export async function downloadTwoPartZip(
+  masterId: string, params: Params, tiltX: number, tiltY: number, height: number,
+) {
   const r = await fetch("/api/twopart.zip", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ master_id: masterId, params }),
+    body: JSON.stringify({ master_id: masterId, params, tilt_x: tiltX, tilt_y: tiltY, height }),
   });
   if (!r.ok) throw new Error(`twopart.zip: ${r.status}`);
   downloadBlob(await r.blob(), "moldbox_twopart.zip");

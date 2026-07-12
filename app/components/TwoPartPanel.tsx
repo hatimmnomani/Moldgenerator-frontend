@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import {
-  analyzeTwoPartFile, rescoreTwoPart, type Params, type TwoPartAnalysis,
+  pollTwoPartJob, rescoreTwoPart, submitTwoPartJob, type Params, type TwoPartAnalysis,
 } from "@/lib/api";
 
 function useDebouncedCallback<A extends unknown[]>(fn: (...args: A) => void, ms: number) {
@@ -33,7 +33,10 @@ export default function TwoPartPanel({
     setBusy(true);
     setErr(null);
     try {
-      const a = await analyzeTwoPartFile(file);
+      // job-based flow: submit + poll, so a slow search on a real master
+      // doesn't sit on a single long-lived HTTP request
+      const jobId = await submitTwoPartJob(file);
+      const a = await pollTwoPartJob(jobId);
       setHeight(a.parting_height);
       onAnalyzed(a);
     } catch {
@@ -74,6 +77,11 @@ export default function TwoPartPanel({
             tilt <span className="text-text">{analysis.orientation.tilt_x}° / {analysis.orientation.tilt_y}°</span>
             {" "}(X / Y)
           </div>
+          {analysis.mesh_repaired && (
+            <div className="text-accent-dim">
+              ⚠ mesh wasn't watertight — auto-repaired before scoring (score may be less precise)
+            </div>
+          )}
         </div>
 
         <div className="mt-2">

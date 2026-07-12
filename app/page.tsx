@@ -75,7 +75,11 @@ export default function Home() {
     setDownloading("zip");
     try {
       if (twoPart && twoPartAnalysis) {
-        await downloadTwoPartZip(twoPartAnalysis.master_id, stableCommitted);
+        await downloadTwoPartZip(
+          twoPartAnalysis.master_id, stableCommitted,
+          twoPartAnalysis.orientation.tilt_x, twoPartAnalysis.orientation.tilt_y,
+          twoPartAnalysis.parting_height,
+        );
       } else {
         await downloadZip(
           stableCommitted,
